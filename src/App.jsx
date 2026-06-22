@@ -424,6 +424,7 @@ function AdminResetModal({ data, commitReset, onClose }) {
 }
 
 function Dashboard({ data, setData, standings, teamById, groupById, bracket, isAdmin }) {
+  const [dashboardRankingView, setDashboardRankingView] = useState('champions');
   const normalizedGroupMatches = data.matches.map(m => ({
     ...m,
     isKnockout: false,
@@ -473,6 +474,7 @@ function Dashboard({ data, setData, standings, teamById, groupById, bracket, isA
     ['quarter', 'Hari 4: Suku Akhir & Final'],
   ];
   const activeWidgetDay = data.settings?.activeWidgetDay || 'all';
+  const activeWidgetDayLabel = widgetDayOptions.find(([value]) => value === activeWidgetDay)?.[1] || 'Semua Hari';
   const groupIndexById = Object.fromEntries(data.groups.map((group, index) => [group.id, index + 1]));
   const matchWidgetDay = (match) => {
     if (!match.isKnockout) return groupIndexById[match.groupId] <= 14 ? 'day1' : 'day2';
@@ -546,10 +548,22 @@ function Dashboard({ data, setData, standings, teamById, groupById, bracket, isA
   const finishedGroup = normalizedGroupMatches.filter((m) => m.status === 'Tamat').length;
   const progressGroup = normalizedGroupMatches.length ? Math.round((finishedGroup / normalizedGroupMatches.length) * 100) : 0;
 
-  const leaders = data.groups.slice(0, 6).map((group) => {
+  const qualifierRankings = (position) => data.groups.map((group) => {
     const teamIds = new Set(group.teamIds);
-    return { group, team: standings.find((row) => teamIds.has(row.id)) };
-  });
+    const ranked = standings.filter((row) => teamIds.has(row.id));
+    return ranked[position] ? { ...ranked[position], groupName: group.name } : null;
+  }).filter(Boolean).sort((a, b) => b.p - a.p || b.gd - a.gd || b.f - a.f || a.name.localeCompare(b.name));
+  const championRankings = qualifierRankings(0);
+  const runnerRankings = qualifierRankings(1);
+  const dashboardRankingRows = dashboardRankingView === 'champions' ? championRankings : runnerRankings;
+  const dashboardRankingTitle = dashboardRankingView === 'champions' ? 'Ranking Johan Kumpulan' : 'Ranking Naib Johan Kumpulan';
+  const dashboardRankingLoop = dashboardRankingRows.length > 5 ? [...dashboardRankingRows, ...dashboardRankingRows] : dashboardRankingRows;
+  const rankingScrollSpeed = data.settings?.rankingScrollSpeed || 'slow';
+  const rankingSpeedSeconds = { slow: 60, medium: 38, fast: 24 }[rankingScrollSpeed] || 60;
+  const setRankingScrollSpeed = (value) => setData((previous) => ({
+    ...previous,
+    settings: { ...previous.settings, rankingScrollSpeed: value },
+  }));
 
   const tickerItems = sortedAllMatches
     .filter((match) => ['Sedang Bermain', 'Tamat'].includes(match.status))
@@ -662,14 +676,59 @@ function Dashboard({ data, setData, standings, teamById, groupById, bracket, isA
 
     <div className="dashboard-columns schedule-only">
       <section className="panel schedule-panel">
-        <SectionHead eyebrow="JADUAL LANGSUNG" title="Perlawanan Hari Ini & Aktif Menunggu" action={<button className="text-btn">Lihat Semua <FontAwesomeIcon icon={faChevronRight} /></button>} />
+        <SectionHead
+          eyebrow="JADUAL LANGSUNG"
+          title="Perlawanan Hari Ini & Aktif Menunggu"
+          action={<div className="schedule-current-day"><span>Paparan</span><strong>{activeWidgetDayLabel}</strong></div>}
+        />
+        <div className="schedule-day-control">
+          <div>
+            <strong>Jadual yang digunakan hari ini</strong>
+            <span>Admin pilih hari perlawanan supaya widget ini ikut jadual sebenar.</span>
+          </div>
+          {isAdmin ? (
+            <div className="schedule-day-buttons">
+              {widgetDayOptions.slice(1).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={activeWidgetDay === value ? 'active' : ''}
+                  onClick={() => setWidgetDay(value)}
+                >
+                  {label.replace(': ', ' - ')}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="schedule-day-readonly">{activeWidgetDayLabel}</div>
+          )}
+        </div>
         <div className="table-scroll"><table className="compact-schedule"><thead><tr><th>Gelanggang</th><th>Peringkat</th><th>Perlawanan</th><th>Status</th></tr></thead>
-          <tbody>{sortedAllMatches.filter((m) => m.status !== 'Tamat').slice(0, 10).map((m, i) => <tr key={m.id || i}><td><span className="court-tag">Gel. {m.court}</span></td><td><b>{m.subtitle.split('·')[0].trim()}</b></td><td><div className="match-cell">{m.homeObj ? <TeamLogo team={m.homeObj} size="xs" /> : null} {m.homeName}<b>VS</b>{m.awayName} {m.awayObj ? <TeamLogo team={m.awayObj} size="xs" /> : null}</div></td><td><Status value={m.status} /></td></tr>)}</tbody>
+          <tbody>{scopedMatches.filter((m) => m.status !== 'Tamat').slice(0, 12).map((m, i) => <tr key={m.id || i}><td><span className="court-tag">Gel. {m.court}</span></td><td><b>{m.subtitle.split('·')[0].trim()}</b></td><td><div className="match-cell">{m.homeObj ? <TeamLogo team={m.homeObj} size="xs" /> : null} {m.homeName}<b>VS</b>{m.awayName} {m.awayObj ? <TeamLogo team={m.awayObj} size="xs" /> : null}</div></td><td><Status value={m.status} /></td></tr>)}</tbody>
         </table></div>
       </section>
     </div>
     <div className="dashboard-columns lower">
-      <section className="panel"><SectionHead eyebrow="KEDUDUKAN SEMASA" title="Pendahulu Kumpulan" /><div className="leader-grid">{leaders.filter(({ team }) => team).map(({ group, team }) => <div className="leader-card" key={group.id}><TeamLogo team={team} /><div><span>{group.name}</span><strong>{team.name}</strong></div><b>{team.p} PTS</b></div>)}</div></section>
+      <section className="panel dashboard-ranking-widget">
+        <SectionHead
+          eyebrow="KEDUDUKAN KELAYAKAN"
+          title={dashboardRankingTitle}
+          action={<div className="ranking-widget-actions"><div className="ranking-switch"><button className={dashboardRankingView === 'champions' ? 'active' : ''} onClick={() => setDashboardRankingView('champions')}>Johan</button><button className={dashboardRankingView === 'runners' ? 'active' : ''} onClick={() => setDashboardRankingView('runners')}>Naib Johan</button></div>{isAdmin && <label className="ranking-speed-control"><span>Kelajuan</span><select value={rankingScrollSpeed} onChange={(event) => setRankingScrollSpeed(event.target.value)}><option value="slow">Perlahan</option><option value="medium">Sederhana</option><option value="fast">Laju</option></select></label>}</div>}
+        />
+        <div className="dashboard-ranking-window">
+          <div className={`dashboard-ranking-track ${dashboardRankingRows.length > 5 ? 'is-rolling' : ''}`} style={{ '--ranking-speed': `${rankingSpeedSeconds}s` }}>
+            {dashboardRankingLoop.map((team, index) => {
+              const rank = (index % dashboardRankingRows.length) + 1;
+              return <div className={`dashboard-ranking-row top-${rank}`} key={`${team.id}-${index}`}>
+                <span className="dashboard-rank">{String(rank).padStart(2, '0')}</span>
+                <TeamLogo team={team} />
+                <div><small>{team.groupName}</small><strong>{team.name}</strong></div>
+                <b>{team.p} PTS</b>
+              </div>;
+            })}
+          </div>
+        </div>
+      </section>
       <section className="panel"><SectionHead eyebrow="LOG SISTEM" title="Aktiviti Terkini" /><div className="timeline">{data.activities.map((a) => <div key={a.id}><i /><span>{a.time}</span><strong>{a.text}</strong></div>)}</div></section>
     </div>
   </div>;
@@ -1124,8 +1183,14 @@ function KnockoutSchedule({ type, standings, data, setData, isAdmin, bracket }) 
     ...previous,
     activities: [{ id: Date.now(), time: new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit' }), text: `Keputusan ${code} disimpan`, type: 'result' }, ...previous.activities].slice(0, 8),
   }));
-  return <div className="event-stage-sections">{displayStages.map((stage) => <section className="event-stage-section" key={stage.code}>
-    <div className="event-stage-head"><div><span>PERINGKAT</span><strong>{stage.code}</strong></div><div><h2>{stage.title}</h2><p>{stage.rows.length} perlawanan</p></div></div>
+  return <div className="event-stage-sections">{displayStages.map((stage) => {
+    const stageBadge = stage.code === 'P1-P32' ? '64' : stage.code === 'P32' ? '32' : stage.code === 'P16' ? '16' : stage.code === 'SUKU' ? 'QF' : stage.code === 'PLATE SF' ? 'PL' : stage.code === 'SEPARUH' ? 'SF' : stage.code === 'PLATE FINAL' ? 'PF' : 'CF';
+    const stageKicker = stage.code === 'P1-P32' ? 'Laluan Kalah Singkir' : stage.code === 'P32' ? 'Pemenang Pusingan Awal' : stage.code === 'P16' ? 'Menuju Suku Akhir' : stage.code === 'SUKU' ? 'Fasa Cup' : stage.code === 'PLATE SF' ? 'Fasa Plate' : stage.code === 'SEPARUH' ? 'Fasa Cup' : stage.code === 'PLATE FINAL' ? 'Penentuan Plate' : 'Penentuan Cup';
+    return <section className="event-stage-section" key={stage.code}>
+    <div className="event-stage-head">
+      <div className="stage-head-icon"><span>{stage.code}</span><strong>{stageBadge}</strong></div>
+      <div className="stage-head-copy"><b>{stageKicker}</b><h2>{stage.title}</h2><p>{stage.rows.length} perlawanan</p></div>
+    </div>
     <div className="event-stage-list">{stage.rows.map((baseRow, index) => {
       const row = compiledRows.find(r => r.code === baseRow.code);
       const result = row.result;
@@ -1140,10 +1205,11 @@ function KnockoutSchedule({ type, standings, data, setData, isAdmin, bracket }) 
       <div className="event-team"><KnockoutTeam team={homeTeam} seed={row.homeSeed} label={homeLabel} /></div>
       <div className="event-score">{isBye ? <div className="event-versus"><b>VS</b><span>{row.code}</span></div> : isAdmin ? <><input type="number" min="0" value={result.homeScore} onChange={(e) => update(row.code, 'homeScore', e.target.value)} /><b>:</b><input type="number" min="0" value={result.awayScore} onChange={(e) => update(row.code, 'awayScore', e.target.value)} /></> : <><div className="score-ro">{result.homeScore !== undefined && result.homeScore !== '' ? result.homeScore : '-'}</div><b>:</b><div className="score-ro">{result.awayScore !== undefined && result.awayScore !== '' ? result.awayScore : '-'}</div></>}</div>
       <div className="event-team away"><KnockoutTeam team={awayTeam} seed={row.awaySeed} label={awayLabel} /></div>
-      {isBye ? <span className="event-status bye">BYE</span> : isAdmin ? <div className="event-controls"><select value={result.court} onChange={(e) => update(row.code, 'court', e.target.value)}><option value="A">Gelanggang A</option><option value="B">Gelanggang B</option><option value="C">Gelanggang C</option></select><select value={result.status} onChange={(e) => update(row.code, 'status', e.target.value)}><option>Menunggu</option><option>Sedang Bermain</option><option>Tamat</option></select><button className="btn primary small" onClick={() => save(row.code)}><FontAwesomeIcon icon={faDownload} /> Simpan</button></div> : <div className="event-controls readonly"><div className="court-tag">Gel. {result.court}</div><Status value={result.status} /></div>}
+      {isBye ? <span className="event-status bye">BYE</span> : isAdmin ? <div className="event-controls"><select value={result.court} onChange={(e) => update(row.code, 'court', e.target.value)}><option value="A">Gelanggang A</option><option value="B">Gelanggang B</option><option value="C">Gelanggang C</option></select><select value={result.status} onChange={(e) => update(row.code, 'status', e.target.value)}><option>Menunggu</option><option>Sedang Bermain</option><option>Tamat</option></select><button className="btn primary small" onClick={() => save(row.code)}><FontAwesomeIcon icon={faDownload} /> Simpan Skor</button></div> : <div className="event-controls readonly"><div className="court-tag">Gel. {result.court}</div><Status value={result.status} /></div>}
     </article>;
     })}</div>
-  </section>)}</div>;
+  </section>;
+  })}</div>;
 }
 
 function Matches({ data, setData, teamById, groupById, standings, bracket, isAdmin }) {
@@ -1246,7 +1312,10 @@ function Matches({ data, setData, teamById, groupById, standings, bracket, isAdm
       const roundMatches = shown.filter((match) => Number(match.round) === round);
       if (!roundMatches.length) return null;
       return <section className="round-section" key={round}>
-        <div className="round-section-head"><div><span>PUSINGAN</span><strong>{String(round).padStart(2, '0')}</strong></div><div><h2>Pusingan {round}</h2><p>{roundMatches.length} perlawanan dipaparkan</p></div></div>
+        <div className="round-section-head">
+          <div className="stage-head-icon"><span>ROUND</span><strong>{String(round).padStart(2, '0')}</strong></div>
+          <div className="stage-head-copy"><b>Jadual Kumpulan</b><h2>Pusingan {round}</h2><p>{roundMatches.length} perlawanan dipaparkan</p></div>
+        </div>
         <div className="match-list">{roundMatches.map((match, matchIndex) => <article className={`match-list-row ${!isAdmin ? 'readonly' : ''}`} key={match.id}>
           <div className="match-list-meta"><span>PERLAWANAN</span><strong>{String(matchIndex + 1).padStart(2, '0')}</strong></div>
           <div className="match-list-team home"><TeamLogo team={teamById[match.homeId]} /><strong>{teamById[match.homeId].name}</strong></div>
@@ -1256,7 +1325,7 @@ function Matches({ data, setData, teamById, groupById, standings, bracket, isAdm
           <div className="match-list-team away"><strong>{teamById[match.awayId].name}</strong><TeamLogo team={teamById[match.awayId]} /></div>
           {isAdmin ? <><select value={match.court} onChange={(e) => update(match.id, 'court', e.target.value)}><option value="A">Gelanggang A</option><option value="B">Gelanggang B</option><option value="C">Gelanggang C</option></select>
           <select value={match.status} onChange={(e) => update(match.id, 'status', e.target.value)}><option>Menunggu</option><option>Sedang Bermain</option><option>Tamat</option></select>
-          <button className="btn primary small" onClick={() => save(match)}><FontAwesomeIcon icon={faDownload} /> Simpan</button></> : <><div className="court-tag">Gel. {match.court}</div><Status value={match.status} /><div></div></>}
+          <button className="btn primary small" onClick={() => save(match)}><FontAwesomeIcon icon={faDownload} /> Simpan Skor</button></> : <><div className="court-tag">Gel. {match.court}</div><Status value={match.status} /><div></div></>}
         </article>)}</div>
       </section>;
     })}</div>}
@@ -1415,6 +1484,7 @@ function compactBracketName(name) {
 }
 
 function ModernBracket({ qualifiers, generated, data, phase = 'early' }) {
+  const [mobileRoundView, setMobileRoundView] = useState('p32');
   const saved = Object.fromEntries((data.knockoutMatches || []).map((match) => [match.code, match]));
   const matchOutcome = (code, home, away, isStructuralBye = false) => {
     if (isStructuralBye) return { winner: home || null, loser: 'BYE', score: 'BYE' };
@@ -1819,6 +1889,126 @@ function ModernBracket({ qualifiers, generated, data, phase = 'early' }) {
       {championCard(plateFinalOutcome.winner, finalMap.plateChampion, finalMap.championY, 'JOHAN PLATE', 'plate-winner-card')}
     </>;
   };
+  const MobileMatchCard = ({ code, homeName, awayName, homeScore = '', awayScore = '', bye = false, winnerName = '' }) => (
+    <article className={`mobile-bracket-card ${bye ? 'is-bye' : ''} ${winnerName ? 'has-winner' : ''}`} key={code}>
+      <div className="mobile-bracket-card-head">
+        <strong>{code}</strong>
+        {winnerName ? <span>Tamat</span> : bye ? <span>BYE</span> : <span>Menunggu</span>}
+      </div>
+      <div className="mobile-bracket-team">
+        <b>{homeName || 'Menunggu'}</b>
+        {homeScore !== '' && <em>{homeScore}</em>}
+      </div>
+      <div className="mobile-bracket-team">
+        <b>{awayName || 'Menunggu'}</b>
+        {awayScore !== '' && <em>{awayScore}</em>}
+      </div>
+      {winnerName && <div className="mobile-bracket-winner">Pemenang: <strong>{winnerName}</strong></div>}
+    </article>
+  );
+  const mobileOpeningCard = (row) => MobileMatchCard({
+    code: row.code,
+    homeName: slotName(row.homeCode),
+    awayName: row.awayCode ? slotName(row.awayCode) : 'BYE - Lolos Terus',
+    homeScore: rowScore(row, 'home'),
+    awayScore: rowScore(row, 'away'),
+    bye: !row.awayCode,
+    winnerName: matchOutcome(row.code, row.home, row.away, !row.awayCode).winner?.name || '',
+  });
+  const mobileNodeCard = (node) => {
+    const [homeScore, awayScore] = scorePair(node.code);
+    return MobileMatchCard({
+      code: node.label,
+      homeName: sourceName(node.homeSource),
+      awayName: sourceName(node.awaySource),
+      homeScore,
+      awayScore,
+      winnerName: node.winner?.name || '',
+    });
+  };
+  const mobileRound = (title, rows) => (
+    <section className="mobile-bracket-round" key={title}>
+      <h3>{title}</h3>
+      <div>{rows}</div>
+    </section>
+  );
+  const mobileRoundOptions = [
+    { id: 'p64', label: 'P64', title: 'Pusingan 64', left: leftSide.sideRows.map(mobileOpeningCard), right: rightSide.sideRows.map(mobileOpeningCard) },
+    { id: 'p32', label: 'P32', title: 'Pusingan 32', left: leftSide.sideP32.map(mobileNodeCard), right: rightSide.sideP32.map(mobileNodeCard) },
+    { id: 'p16', label: 'P16', title: 'Pusingan 16', left: leftSide.sideP16.map(mobileNodeCard), right: rightSide.sideP16.map(mobileNodeCard) },
+  ];
+  const activeMobileRound = mobileRoundOptions.find((item) => item.id === mobileRoundView) || mobileRoundOptions[1];
+  const mobileEarly = (
+    <div className="mobile-bracket-simple">
+      <div className="mobile-bracket-guide"><strong>Paparan Mobile</strong><span>Disusun ikut pusingan supaya mudah scroll dan baca di telefon.</span></div>
+      <div className="mobile-round-switch">
+        {mobileRoundOptions.map((round) => <button className={mobileRoundView === round.id ? 'active' : ''} key={round.id} onClick={() => setMobileRoundView(round.id)}>{round.label}</button>)}
+      </div>
+      <section className="mobile-bracket-side-block">
+        <h2>Bahagian A</h2>
+        {mobileRound(activeMobileRound.title, activeMobileRound.left)}
+      </section>
+      <section className="mobile-bracket-side-block">
+        <h2>Bahagian B</h2>
+        {mobileRound(activeMobileRound.title, activeMobileRound.right)}
+      </section>
+    </div>
+  );
+  const plateSemi1Home = suku[0]?.loser || null;
+  const plateSemi1Away = suku[1]?.loser || null;
+  const plateSemi1Outcome = matchOutcome('PLATE-SF-1', plateSemi1Home, plateSemi1Away);
+  const plateSemi2Home = suku[2]?.loser || null;
+  const plateSemi2Away = suku[3]?.loser || null;
+  const plateSemi2Outcome = matchOutcome('PLATE-SF-2', plateSemi2Home, plateSemi2Away);
+  const plateFinalHome = plateSemi1Outcome.winner;
+  const plateFinalAway = plateSemi2Outcome.winner;
+  const plateFinalOutcome = matchOutcome('FINAL-PLATE', plateFinalHome, plateFinalAway);
+  const cupFinalOutcome = matchOutcome('FINAL-1', finalSources[0]?.winner || null, finalSources[1]?.winner || null);
+  const splitScore = (outcome) => outcome.score && outcome.score.includes('-') ? outcome.score.split('-') : ['', ''];
+  const [plateSf1HomeScore, plateSf1AwayScore] = splitScore(plateSemi1Outcome);
+  const [plateSf2HomeScore, plateSf2AwayScore] = splitScore(plateSemi2Outcome);
+  const [plateFinalHomeScore, plateFinalAwayScore] = splitScore(plateFinalOutcome);
+  const mobileFinals = (
+    <div className="mobile-bracket-simple">
+      <div className="mobile-bracket-guide"><strong>Paparan Mobile</strong><span>Suku akhir, Plate, Cup dan final disusun menegak untuk bacaan telefon.</span></div>
+      {mobileRound('Suku Akhir', suku.map(mobileNodeCard))}
+      {mobileRound('Separuh Akhir Plate', [
+        MobileMatchCard({
+          code: 'PLATE-SF-1',
+          homeName: sourceName({ winner: plateSemi1Home }),
+          awayName: sourceName({ winner: plateSemi1Away }),
+          homeScore: plateSf1HomeScore,
+          awayScore: plateSf1AwayScore,
+          winnerName: plateSemi1Outcome.winner?.name || '',
+        }),
+        MobileMatchCard({
+          code: 'PLATE-SF-2',
+          homeName: sourceName({ winner: plateSemi2Home }),
+          awayName: sourceName({ winner: plateSemi2Away }),
+          homeScore: plateSf2HomeScore,
+          awayScore: plateSf2AwayScore,
+          winnerName: plateSemi2Outcome.winner?.name || '',
+        }),
+      ])}
+      {mobileRound('Final Plate', [MobileMatchCard({
+        code: 'FINAL-PLATE',
+        homeName: sourceName({ winner: plateFinalHome }),
+        awayName: sourceName({ winner: plateFinalAway }),
+        homeScore: plateFinalHomeScore,
+        awayScore: plateFinalAwayScore,
+        winnerName: plateFinalOutcome.winner?.name || '',
+      })])}
+      {mobileRound('Separuh Akhir Cup', separuh.map(mobileNodeCard))}
+      {mobileRound('Final Cup', [MobileMatchCard({
+        code: 'FINAL CUP',
+        homeName: sourceName(finalSources[0]),
+        awayName: sourceName(finalSources[1]),
+        homeScore: finalHomeScore,
+        awayScore: finalAwayScore,
+        winnerName: cupFinalOutcome.winner?.name || '',
+      })])}
+    </div>
+  );
   return <section className="classic-bracket-panel modern-bracket-panel">
     <div className="classic-bracket-scroll modern-bracket-scroll">
       <svg
@@ -1848,6 +2038,7 @@ function ModernBracket({ qualifiers, generated, data, phase = 'early' }) {
         </> : renderFinalBracket()}
       </svg>
     </div>
+    {phase === 'early' ? mobileEarly : mobileFinals}
   </section>;
 }
 

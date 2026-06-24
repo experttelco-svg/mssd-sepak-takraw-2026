@@ -58,16 +58,35 @@ const P16_PATHS = [
 ];
 
 function knockoutQualifiers(data, standings) {
-  const ranked = (position) => data.groups.map((group) => {
-    const ids = new Set(group.teamIds);
-    return standings.filter((team) => ids.has(team.id))[position];
-  }).filter(Boolean).sort((a, b) => b.p - a.p || b.gd - a.gd || b.f - a.f || a.name.localeCompare(b.name));
-  const champions = ranked(0);
-  const runners = ranked(1);
+  const champions = getQualifierRankings(data, standings, 0);
+  const runners = getQualifierRankings(data, standings, 1);
   return Object.fromEntries([
     ...champions.map((team, index) => [`J${index + 1}`, team]),
     ...runners.map((team, index) => [`N${index + 1}`, team]),
   ]);
+}
+
+const qualifierAutoSort = (a, b) => b.p - a.p || b.gd - a.gd || b.f - a.f || a.name.localeCompare(b.name);
+
+function manualQualifierOrderKey(position) {
+  return position === 0 ? 'manualChampionRankingOrder' : 'manualRunnerRankingOrder';
+}
+
+function applyManualQualifierOrder(rows, order = []) {
+  const orderedIds = new Set(order);
+  const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+  const orderedRows = order.map((id) => byId[id]).filter(Boolean);
+  const remainingRows = rows.filter((row) => !orderedIds.has(row.id));
+  return [...orderedRows, ...remainingRows];
+}
+
+function getQualifierRankings(data, standings, position) {
+  const autoRows = data.groups.map((group) => {
+    const teamIds = new Set(group.teamIds);
+    const ranked = standings.filter((team) => teamIds.has(team.id));
+    return ranked[position] ? { ...ranked[position], groupName: group.name } : null;
+  }).filter(Boolean).sort(qualifierAutoSort);
+  return applyManualQualifierOrder(autoRows, data.settings?.[manualQualifierOrderKey(position)] || []);
 }
 
 function qualifierSlotLabel(code) {
@@ -548,13 +567,8 @@ function Dashboard({ data, setData, standings, teamById, groupById, bracket, isA
   const finishedGroup = normalizedGroupMatches.filter((m) => m.status === 'Tamat').length;
   const progressGroup = normalizedGroupMatches.length ? Math.round((finishedGroup / normalizedGroupMatches.length) * 100) : 0;
 
-  const qualifierRankings = (position) => data.groups.map((group) => {
-    const teamIds = new Set(group.teamIds);
-    const ranked = standings.filter((row) => teamIds.has(row.id));
-    return ranked[position] ? { ...ranked[position], groupName: group.name } : null;
-  }).filter(Boolean).sort((a, b) => b.p - a.p || b.gd - a.gd || b.f - a.f || a.name.localeCompare(b.name));
-  const championRankings = qualifierRankings(0);
-  const runnerRankings = qualifierRankings(1);
+  const championRankings = getQualifierRankings(data, standings, 0);
+  const runnerRankings = getQualifierRankings(data, standings, 1);
   const dashboardRankingRows = dashboardRankingView === 'champions' ? championRankings : runnerRankings;
   const dashboardRankingTitle = dashboardRankingView === 'champions' ? 'Ranking Johan Kumpulan' : 'Ranking Naib Johan Kumpulan';
   const dashboardRankingLoop = dashboardRankingRows.length > 5 ? [...dashboardRankingRows, ...dashboardRankingRows] : dashboardRankingRows;
@@ -1150,7 +1164,13 @@ function useKnockoutBracket(data, standings) {
         openingRows, p32Rows, p16Rows, sukuRows, cupSemiRows, cupFinalRows, plateSemiRows, plateFinalRows
       }
     };
-  }, [data.settings?.knockoutGenerated, data.knockoutMatches, data.matches]);
+  }, [
+    data.settings?.knockoutGenerated,
+    data.settings?.manualChampionRankingOrder,
+    data.settings?.manualRunnerRankingOrder,
+    data.knockoutMatches,
+    data.matches,
+  ]);
 }
 
 function KnockoutSchedule({ type, standings, data, setData, isAdmin, bracket }) {
@@ -2086,23 +2106,35 @@ function Knockout({ standings, data }) {
   </div>;
 }
 
-function Stats({ data, standings, teamById }) {
+function Stats({ data, setData, standings, teamById, isAdmin }) {
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
   const [statsView, setStatsView] = useState('groups');
   const groups = data.groups.filter((group) => (!groupFilter || group.id === groupFilter)
     && (!query || group.teamIds.some((id) => teamById[id]?.name.toLowerCase().includes(query.toLowerCase()))));
-  const qualifiers = (position) => data.groups.map((group) => {
-    const teamIds = new Set(group.teamIds);
-    const ranked = standings.filter((team) => teamIds.has(team.id));
-    return ranked[position] ? { ...ranked[position], groupName: group.name } : null;
-  }).filter(Boolean).sort((a, b) => b.p - a.p || b.gd - a.gd || b.f - a.f || a.name.localeCompare(b.name));
-  const RankingTable = ({ rows, title, eyebrow }) => <section className="qualifier-ranking">
-    <div className="qualifier-ranking-head"><div><span>{eyebrow}</span><h2>{title}</h2><p>Disusun mengikut mata, perbezaan mata dan jumlah mata jaringan.</p></div><strong>{rows.length}</strong></div>
+  const qualifiers = (position) => getQualifierRankings(data, standings, position);
+  const moveQualifierRank = (position, rows, index, direction) => {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= rows.length) return;
+    const ids = rows.map((team) => team.id);
+    [ids[index], ids[nextIndex]] = [ids[nextIndex], ids[index]];
+    setData((previous) => ({
+      ...previous,
+      settings: { ...previous.settings, [manualQualifierOrderKey(position)]: ids },
+    }));
+  };
+  const resetQualifierRank = (position) => setData((previous) => {
+    const settings = { ...previous.settings };
+    delete settings[manualQualifierOrderKey(position)];
+    return { ...previous, settings };
+  });
+  const RankingTable = ({ rows, title, eyebrow, position }) => <section className="qualifier-ranking">
+    <div className="qualifier-ranking-head"><div><span>{eyebrow}</span><h2>{title}</h2><p>Disusun ikut sistem dahulu. Admin boleh ubah kedudukan khas secara manual.</p></div><div className="qualifier-ranking-head-actions"><strong>{rows.length}</strong>{isAdmin && <button className="btn ghost small" onClick={() => resetQualifierRank(position)}>Reset Auto</button>}</div></div>
     <div className="qualifier-rows">{rows.map((team, index) => <div className={`qualifier-card top-${index + 1}`} key={team.id}>
       <div className="qualifier-rank"><small>RANKING</small><strong>{String(index + 1).padStart(2, '0')}</strong>{index < 3 && <FontAwesomeIcon icon={faMedal} />}</div>
       <div className="qualifier-team"><TeamLogo team={team} size="lg" /><div><span>{team.groupName}</span><strong>{team.name}</strong><small>{index === 0 ? 'KEDUDUKAN TERBAIK' : `${team.w} menang · ${team.l} kalah`}</small></div></div>
       <div className="qualifier-stats"><div><span>MP</span><strong>{team.mp}</strong></div><div><span>MENANG</span><strong>{team.w}</strong></div><div><span>KALAH</span><strong>{team.l}</strong></div><div><span>BEZA MATA</span><strong>{team.gd > 0 ? '+' : ''}{team.gd}</strong></div><div className="points"><span>MATA</span><strong>{team.p}</strong></div></div>
+      {isAdmin && <div className="qualifier-manual-actions" aria-label="Susun ranking manual"><button disabled={index === 0} onClick={() => moveQualifierRank(position, rows, index, -1)}>Naik</button><button disabled={index === rows.length - 1} onClick={() => moveQualifierRank(position, rows, index, 1)}>Turun</button></div>}
     </div>)}</div>
   </section>;
   return <div className="page-stack group-standings-page">
@@ -2113,8 +2145,8 @@ function Stats({ data, standings, teamById }) {
       <button className={statsView === 'runners' ? 'active' : ''} onClick={() => setStatsView('runners')}><FontAwesomeIcon icon={faMedal} /><strong>Naib Johan Kumpulan</strong><span>Ranking tempat kedua ikut mata dan beza mata</span></button>
     </div>
     {statsView === 'groups' && <div className="group-standings-tools"><label className="search"><FontAwesomeIcon icon={faSearch} /><input placeholder="Cari sekolah atau regu..." value={query} onChange={(e) => setQuery(e.target.value)} /></label><select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}><option value="">Semua Kumpulan</option>{data.groups.map((g) => <option value={g.id} key={g.id}>{g.name}</option>)}</select></div>}
-    {statsView === 'champions' && <RankingTable rows={qualifiers(0)} eyebrow="TEMPAT PERTAMA SETIAP KUMPULAN" title="Ranking Johan Kumpulan" />}
-    {statsView === 'runners' && <RankingTable rows={qualifiers(1)} eyebrow="TEMPAT KEDUA SETIAP KUMPULAN" title="Ranking Naib Johan Kumpulan" />}
+    {statsView === 'champions' && <RankingTable rows={qualifiers(0)} position={0} eyebrow="TEMPAT PERTAMA SETIAP KUMPULAN" title="Ranking Johan Kumpulan" />}
+    {statsView === 'runners' && <RankingTable rows={qualifiers(1)} position={1} eyebrow="TEMPAT KEDUA SETIAP KUMPULAN" title="Ranking Naib Johan Kumpulan" />}
     {statsView === 'groups' && <div className="group-standings-grid">{groups.map((group, groupIndex) => {
       const teamIds = new Set(group.teamIds);
       const rows = standings.filter((team) => teamIds.has(team.id));
@@ -2304,7 +2336,7 @@ export default function App() {
     : active === 'groups' ? <Groups {...{ data, setData, teamById, isAdmin }} />
     : active === 'matches' ? <Matches {...{ data, setData, teamById, groupById, standings, bracket, isAdmin }} />
     : active === 'knockout' ? <Knockout {...{ standings, data, bracket }} />
-    : <Stats {...{ data, standings, teamById }} />;
+    : <Stats {...{ data, setData, standings, teamById, isAdmin }} />;
   return <div className="app-shell">
     <aside className={menuOpen ? 'open' : ''}><div className="brand"><span><FontAwesomeIcon icon={faFutbol} /></span><div><strong>TAKRAW</strong><small>MSSD HULU LANGAT</small></div></div>
       <nav>

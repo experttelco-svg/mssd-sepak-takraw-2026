@@ -2385,3 +2385,97 @@ nav .admin-nav-button{position:relative;margin-top:10px;border-color:rgba(255,95
     max-width:96%;
   }
 }
+
+.qualifier-ranking-head-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-shrink:0;
+}
+.qualifier-ranking-head-actions>strong{
+  width:55px;
+  height:55px;
+  display:grid;
+  place-items:center;
+  border-radius:14px;
+  background:#123e4d;
+  color:#d6ff3f;
+  font-size:22px;
+}
+.qualifier-ranking-head-actions .btn{
+  min-width:88px;
+  height:34px;
+  padding:0 12px;
+  border-color:#b9d8d5;
+  background:#f7fbfa;
+  color:#123e4d;
+}
+.qualifier-rows>.qualifier-card{
+  grid-template-columns:80px minmax(260px,1fr) minmax(360px,.9fr) 92px;
+}
+.qualifier-manual-actions{
+  display:grid;
+  gap:6px;
+  justify-self:end;
+  width:88px;
+}
+.qualifier-manual-actions button{
+  height:30px;
+  border:1px solid #b9d8d5;
+  border-radius:9px;
+  background:#eef8f6;
+  color:#123e4d;
+  font-size:9px;
+  font-weight:900;
+  cursor:pointer;
+}
+.qualifier-manual-actions button:hover:not(:disabled){
+  border-color:#0aa6b3;
+  background:#123e4d;
+  color:#d6ff3f;
+}
+.qualifier-manual-actions button:disabled{
+  opacity:.38;
+  cursor:not-allowed;
+}
+@media(max-width:1000px){
+  .qualifier-rows>.qualifier-card{
+    grid-template-columns:70px 1fr 88px;
+  }
+  .qualifier-stats{
+    grid-column:1/-1;
+  }
+  .qualifier-manual-actions{
+    grid-column:3;
+    grid-row:1;
+  }
+}
+@media(max-width:620px){
+  .qualifier-ranking-head{
+    align-items:flex-start;
+  }
+  .qualifier-ranking-head-actions{
+    flex-direction:column;
+    gap:7px;
+  }
+  .qualifier-ranking-head-actions>strong{
+    width:43px;
+    height:43px;
+    font-size:17px;
+  }
+  .qualifier-ranking-head-actions .btn{
+    min-width:70px;
+    height:30px;
+    padding:0 8px;
+    font-size:8px;
+  }
+  .qualifier-rows>.qualifier-card{
+    grid-template-columns:52px minmax(0,1fr);
+  }
+  .qualifier-manual-actions{
+    grid-column:1/-1;
+    grid-row:auto;
+    width:100%;
+    grid-template-columns:1fr 1fr;
+  }
+}
